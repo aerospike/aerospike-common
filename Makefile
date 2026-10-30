@@ -16,12 +16,13 @@ CC_FLAGS += -fno-common -fno-strict-aliasing
 CC_FLAGS += -D_FILE_OFFSET_BITS=64 -D_REENTRANT -D_GNU_SOURCE $(EXT_CFLAGS)
 
 ifeq ($(ARCH),x86_64)
-  CC_FLAGS += -march=nocona
+  REAL_ARCH = -march=nocona
 endif
 
-ifeq ($(ARCH),aarch64)
-  CC_CFLAGS += -mcpu=neoverse-n1
-endif
+# ARCH_CFLAGS, from the command line or the environment, replaces REAL_ARCH; the
+# server passes its own. No aarch64 default: the C client ships this library
+# built at the compiler's default there.
+CC_FLAGS += $(or $(ARCH_CFLAGS),$(REAL_ARCH))
 
 ifeq ($(OS),Darwin)
   CC_FLAGS += -D_DARWIN_UNLIMITED_SELECT
