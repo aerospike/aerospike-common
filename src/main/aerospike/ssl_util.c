@@ -65,6 +65,15 @@
 
 #define strEQ(s1,s2)     (strcmp(s1,s2)        == 0)
 
+// X509_NAME_get_index_by_NID() takes a const X509_NAME from OpenSSL 3.0, and
+// OpenSSL 4.0 made X509_get_subject_name(), X509_NAME_get_entry() and
+// X509_NAME_ENTRY_get_data() return const pointers.
+#if OPENSSL_VERSION_NUMBER >= 0x30000000L
+#define AS_SSL_CONST const
+#else
+#define AS_SSL_CONST
+#endif
+
 typedef void apr_pool_t;
 
 typedef void server_rec;
@@ -141,7 +150,7 @@ static int as_apr_is_empty_array(const apr_array_header_t * arr)
 #define ap_xlate_proto_from_ascii(buff, len)
 
 /* convert an ASN.1 string to a UTF-8 string (escaping control characters) */
-static char *asn1_string_to_utf8(apr_pool_t *p, ASN1_STRING *asn1str)
+static char *asn1_string_to_utf8(apr_pool_t *p, AS_SSL_CONST ASN1_STRING *asn1str)
 {
     char *result = NULL;
     BIO *bio;
@@ -163,7 +172,7 @@ static char *asn1_string_to_utf8(apr_pool_t *p, ASN1_STRING *asn1str)
 }
 
 /* convert a NAME_ENTRY to UTF8 string */
-static char *modssl_X509_NAME_ENTRY_to_string(apr_pool_t *p, X509_NAME_ENTRY *xsne)
+static char *modssl_X509_NAME_ENTRY_to_string(apr_pool_t *p, AS_SSL_CONST X509_NAME_ENTRY *xsne)
 {
     char *result = asn1_string_to_utf8(p, X509_NAME_ENTRY_get_data(xsne));
     ap_xlate_proto_from_ascii(result, len);
@@ -272,7 +281,7 @@ static BOOL modssl_X509_getSAN(apr_pool_t *p, X509 *x509, int type, const char *
 /* return an array of (RFC 6125 coined) DNS-IDs and CN-IDs in a certificate */
 static BOOL getIDs(apr_pool_t *p, X509 *x509, apr_array_header_t **ids)
 {
-    X509_NAME *subj;
+    AS_SSL_CONST X509_NAME *subj;
     int i = -1;
 
     /* First, the DNS-IDs (dNSName entries in the subjectAltName extension) */
@@ -401,7 +410,11 @@ bool as_tls_match_san(X509 *x509, const char *name) {
 
 		if (san_ele->type == GEN_IPADD) {
 			ASN1_OCTET_STRING *ip_str = san_ele->d.iPAddress;
+#if OPENSSL_VERSION_NUMBER >= 0x40100000L
+			size_t ip_length = ASN1_STRING_get_length(ip_str);
+#else
 			int ip_length = ASN1_STRING_length(ip_str);
+#endif
 
 #if OPENSSL_VERSION_NUMBER < 0x10100000
 			const unsigned char *ip = ASN1_STRING_data(ip_str);
@@ -453,12 +466,18 @@ bool as_tls_match_san(X509 *x509, const char *name) {
 			ASN1_STRING *dns_name = san_ele->d.dNSName;
 
 #if OPENSSL_VERSION_NUMBER < 0x10100000
-			char *san = (char*)ASN1_STRING_data(dns_name);
+			const char *san = (const char*)ASN1_STRING_data(dns_name);
 #else
-			char *san = (char*)ASN1_STRING_get0_data(dns_name);
+			const char *san = (const char*)ASN1_STRING_get0_data(dns_name);
 #endif
 
-			if (strcmp(name, san) == 0) {
+#if OPENSSL_VERSION_NUMBER >= 0x40100000L
+			size_t san_len = ASN1_STRING_get_length(dns_name);
+#else
+			size_t san_len = (size_t)ASN1_STRING_length(dns_name);
+#endif
+
+			if (san_len == strlen(name) && memcmp(name, san, san_len) == 0) {
 				match = true;
 				break;
 			}
